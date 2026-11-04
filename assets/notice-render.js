@@ -10,6 +10,27 @@ const money = (n) => {
 const fixed2 = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const box = (on) => el('span', { class: 'box' }, on ? '✓' : '');
+
+// เส้นตารางตอนพิมพ์/บันทึก PDF วาดเป็นเส้น SVG (stroke) แทนเส้นขอบ CSS:
+// Chrome บันทึกเส้นขอบตารางลง PDF เป็นสี่เหลี่ยมทึบบาง ๆ ซึ่ง Acrobat/Edge ปัดเป็นหนา 2–3 จุดไม่เท่ากัน
+// ส่วนเส้น stroke ได้ stroke adjustment จึงหนาเท่ากันทุกเส้นเหมือนกรอบช่องติ๊ก (บนจอยังใช้เส้นขอบ CSS ดู notice.css)
+// แต่ละช่องวาดขอบขวาและล่างของตัวเอง ช่องแถวบนสุดวาดขอบบน ช่องคอลัมน์ซ้ายสุดวาดขอบซ้าย จึงไม่มีเส้นซ้อน
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function rules({ top = false, left = false } = {}) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'rules');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = (x1, y1, x2, y2) => {
+    const l = document.createElementNS(SVG_NS, 'line');
+    for (const [k, v] of Object.entries({ x1, y1, x2, y2 })) l.setAttribute(k, v);
+    svg.append(l);
+  };
+  if (top) line(0, 0, '100%', 0);
+  if (left) line(0, 0, 0, '100%');
+  line(0, '100%', '100%', '100%');
+  line('100%', 0, '100%', '100%');
+  return svg;
+}
 const dot = (text) => el('span', { class: 'dot' }, text || ' '.repeat(10));
 const orBlank = (v) => v || '……………';
 
@@ -39,15 +60,16 @@ export function renderNotice({ issuer, round, notice, signatureUrl = null, draft
 
   sheet.append(el('p', {}, box(p), 'ได้รับการเลื่อนเงินเดือน'));
 
-  const th = (text, attrs = {}) => el('th', attrs, ...text.split('\n').flatMap((t, i) => (i ? [el('br'), t] : [t])));
-  const cell = (v, f) => el('td', {}, p && v != null ? f(v) : '–');
+  const th = (text, attrs = {}, edge) => el('th', attrs, ...text.split('\n').flatMap((t, i) => (i ? [el('br'), t] : [t])), rules(edge));
+  const cell = (v, f, edge) => el('td', {}, p && v != null ? f(v) : '–', rules(edge));
+  const topEdge = { top: true };
   sheet.append(el('table', {},
     el('tr', {},
-      th('ฐานในการคำนวณ\n(บาท)', { rowspan: 2 }), th('ร้อยละ\nที่ได้เลื่อน', { rowspan: 2 }),
-      th('จำนวนเงินที่ได้เพิ่ม', { colspan: 2 }), th('เงินเดือนที่ได้รับ\n(บาท)', { rowspan: 2 })),
+      th('ฐานในการคำนวณ\n(บาท)', { rowspan: 2 }, { top: true, left: true }), th('ร้อยละ\nที่ได้เลื่อน', { rowspan: 2 }, topEdge),
+      th('จำนวนเงินที่ได้เพิ่ม', { colspan: 2 }, topEdge), th('เงินเดือนที่ได้รับ\n(บาท)', { rowspan: 2 }, topEdge)),
     el('tr', {}, th('เงินเดือน\nที่ได้เลื่อน (บาท)'), th('เงินค่าตอบแทน\nพิเศษ (บาท)')),
     el('tr', {},
-      cell(notice.base_amount, money), cell(notice.percent, fixed2), cell(notice.increment, money),
+      cell(notice.base_amount, money, { left: true }), cell(notice.percent, fixed2), cell(notice.increment, money),
       cell(notice.special_comp ?? 0, fixed2), cell(notice.new_salary, money))));
 
   sheet.append(el('p', { class: 'not-promoted' }, box(!p), 'กรณีไม่ได้รับการเลื่อนเงินเดือน เนื่องจาก (เหตุผล)'));

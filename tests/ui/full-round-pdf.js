@@ -1,8 +1,10 @@
 // สร้าง PDF ทั้งรอบจากครูสมมติ 12 คน × 2 รอบ แล้วตรวจว่าได้ 1 หน้า A4 ต่อ 1 คน
 // รัน: python3 -m http.server 8765 (ที่รากโปรเจกต์) แล้ว node tests/ui/full-round-pdf.js <โฟลเดอร์ผลลัพธ์>
 const { chromium } = require('playwright');
+const fs = require('fs');
 const { execFileSync } = require('child_process');
 const { newPage, report } = require('./mock');
+const { embeddedFonts, ruleStats } = require('./pdf-inspect');
 
 const OUT = process.argv[2] || '.';
 const NAMES = [
@@ -58,6 +60,14 @@ function notices(roundId, offset) {
     const fonts = execFileSync('pdffonts', [file]).toString();
     report(`รอบ ${no}: PDF ฝังฟอนต์ TH Sarabun New (ปกติ + หนา)`, /THSarabunNew\s/.test(fonts) && /THSarabunNew-Bold/.test(fonts),
       [...new Set(fonts.split('\n').slice(2).map((l) => l.split(/\s+/)[0].replace(/^[A-Z]{6}\+/, '')).filter(Boolean))].join(', '));
+    const pdf = fs.readFileSync(file);
+    const thsn = embeddedFonts(pdf).filter((f) => f.name.startsWith('THSarabunNew'));
+    report(`รอบ ${no}: ฟอนต์ที่ฝังไม่มี hinting (ไม่มี fpgm/cvt)`,
+      thsn.length >= 2 && thsn.every((f) => !f.tables.includes('fpgm') && !f.tables.includes('cvt ')),
+      thsn.map((f) => `${f.name}[${f.tables.join(',')}]`).join(' '));
+    const rules = ruleStats(pdf);
+    report(`รอบ ${no}: เส้นตารางเป็นเส้น stroke (ไม่มีสี่เหลี่ยมทึบบาง)`,
+      rules.thinFills === 0 && rules.strokes >= 28 * 12 && rules.strokeAdjust, JSON.stringify(rules));
     report(`รอบ ${no}: ไม่มี JS error`, pg.errs.length === 0, JSON.stringify(pg.errs));
     await pg.close();
   }

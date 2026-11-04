@@ -96,8 +96,29 @@ async function page(b, width = 1000) {
   await pg.waitForFunction(() => window.__printed === 1);
   check('A log_download before print', state.rpc.length === 1 && state.rpc[0].fn === 'log_download' && state.rpc[0].body.p_round === RID_PUB && state.rpc[0].printedBefore === 0);
   await pg.emulateMedia({ media: 'print' });
+  // ตอนพิมพ์: เส้นตารางเป็นเส้น SVG ทับขอบช่องพอดี และไม่วาดเส้นขอบ CSS (viewer ปัดเส้นขอบหนาไม่เท่ากัน)
+  const tableRules = () => pg.$eval('.sheet table', (t) => {
+    const cells = [...t.querySelectorAll('td, th')];
+    const svg = (c) => c.querySelector(':scope > svg.rules');
+    return {
+      cells: cells.length, lines: t.querySelectorAll('svg.rules line').length,
+      svgShown: cells.every((c) => svg(c) && getComputedStyle(svg(c)).display !== 'none'),
+      svgHidden: cells.every((c) => svg(c) && getComputedStyle(svg(c)).display === 'none'),
+      cssBorders: [...new Set(cells.map((c) => getComputedStyle(c).borderTopColor))].join('|'),
+      onCellEdges: cells.every((c) => {
+        const a = c.getBoundingClientRect(), r = svg(c).getBoundingClientRect();
+        return ['left', 'top', 'right', 'bottom'].every((k) => Math.abs(a[k] - r[k]) < 0.05);
+      }),
+    };
+  });
+  const printRules = await tableRules();
+  check('A print: table rules are SVG lines on the cell edges, CSS borders not drawn',
+    printRules.cells === 11 && printRules.lines === 28 && printRules.svgShown && printRules.onCellEdges
+    && printRules.cssBorders === 'rgba(0, 0, 0, 0)', JSON.stringify(printRules));
   await pg.pdf({ path: `${OUT}/notice-all.pdf`, preferCSSPageSize: true, printBackground: true });
   await pg.emulateMedia({ media: 'screen' });
+  const screenRules = await tableRules();
+  check('A screen: CSS borders drawn, SVG rules hidden', screenRules.svgHidden && screenRules.cssBorders === 'rgb(51, 51, 51)', JSON.stringify(screenRules));
 
   // A2: ฉบับสำหรับ ผอ. เซ็นสด (ไม่มีภาพลายเซ็น และเปิดหน้าต่างพิมพ์ให้เอง)
   const rpcBefore = state.rpc.length;

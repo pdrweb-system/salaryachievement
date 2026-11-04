@@ -24,8 +24,13 @@ p { margin: 0 0 3mm; }
 .box { display: inline-block; width: 4.2mm; height: 4.2mm; border: 1px solid #333; margin-right: 2mm; vertical-align: middle; text-align: center; line-height: 4.2mm; font-size: 10pt; }
 .round-row { display: block; margin-left: 28mm; }
 table { border-collapse: collapse; margin: 3mm auto 0; width: 94%; }
-td, th { border: 1px solid #333; text-align: center; padding: 2mm; font-weight: 400; }
+td, th { position: relative; border: 1px solid #333; text-align: center; padding: 2mm; font-weight: 400; }
 td { height: 20mm; }
+/* เส้นตารางแบบ SVG (ดู rules() ใน notice-render.js) ใช้ตอนพิมพ์เท่านั้น บนจอเส้นขอบ CSS คมกว่า
+   วางทับขอบช่องพอดี: ขยายออก 0.5px = ครึ่งหนึ่งของเส้นขอบ 1px ที่ยังเว้นที่ไว้ เส้นจึงอยู่กลางแนวเส้นขอบเดิม */
+.rules { display: none; position: absolute; left: -0.5px; top: -0.5px; width: calc(100% + 1px); height: calc(100% + 1px);
+  overflow: visible; pointer-events: none; }
+.rules line { stroke: #333; stroke-width: 1px; stroke-linecap: square; }
 .not-promoted { margin-top: 5mm; margin-bottom: 0; }
 /* เหตุผลเขียนบนเส้นประ 3 บรรทัด (ยาวกว่านั้นจะดันส่วนล่างลง ระบบเตือนถ้าล้นหน้า) */
 .reason { --lh: 1.3em; --dots: linear-gradient(to right, #444 50%, transparent 50%);
@@ -64,4 +69,7 @@ td { height: 20mm; }
   .sheet { margin: 0; box-shadow: none; height: 296.5mm; }
   .sheet:not(:last-child) { break-after: page; }
   .no-print { display: none !important; }
+  /* เส้นขอบ CSS ยังกินที่เท่าเดิม (เลย์เอาต์ตรงกับบนจอ) แต่ไม่วาด ให้เส้น SVG วาดแทน */
+  td, th { border-color: transparent; }
+  .rules { display: block; }
 }

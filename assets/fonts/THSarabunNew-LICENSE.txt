@@ -2,7 +2,16 @@ TH Sarabun New Version 1.35 2011
 Copyright (c) 2010-2011 by Software Industry Promotion Agency (Public Organization) (SIPA). All rights reserved.
 Created by : Suppakit CHALERMLARP.
 
-ไฟล์ THSarabunNew.woff2 / THSarabunNew-Bold.woff2 แปลงจากไฟล์ TTF ต้นฉบับเป็น WOFF2 (บีบอัดแบบไม่เสียข้อมูล ไม่ได้แก้รูปอักษร)
+ไฟล์ THSarabunNew.woff2 / THSarabunNew-Bold.woff2 เป็นฉบับแก้ไขจากไฟล์ TTF ต้นฉบับข้างบน
+แก้เมื่อ 2026-11-04: ตัดคำสั่ง hinting ออก (fpgm, cvt, prep เดิม, คำสั่งรายตัวอักษร, hdmx, VDMX, LTSH)
+ตั้ง gasp/prep ให้ลบรอยหยักทุกขนาด และแปลงเป็น WOFF2 ส่วนรูปอักษร ระยะห่าง และตาราง OpenType ไม่ได้แก้
+วิธีสร้างอยู่ใน tools/unhint-font.py ฉบับแก้ไขนี้ยังใช้สัญญาอนุญาต GPL-2 (หรือรุ่นใหม่กว่า)
+และขยายข้อยกเว้นเรื่องการฝังฟอนต์ (font exception) ด้านล่างให้ครอบคลุมฉบับแก้ไขนี้ด้วย
+
+Modified 2026-11-04: TrueType hinting removed (fpgm, cvt, original prep, glyph instructions, hdmx, VDMX,
+LTSH), gasp/prep set for smooth rendering at all sizes, converted to WOFF2. Glyph outlines, metrics and
+OpenType tables are unchanged. Built with tools/unhint-font.py. This modified version remains under the
+GPL-2 (or any later version), and the font exception below is extended to it.
 
 This font is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later version.
 
