@@ -68,6 +68,10 @@ async function page(b, width = 1000) {
   check('A not-promoted shows reason and dashes', s3.includes('ถูกลงโทษทางวินัย') && (await pg.textContent('.sheet:nth-child(3) table')).includes('–'));
   check('A title for PDF filename', (await pg.title()).includes('2568 รอบ 1 ทั้งรอบ'), await pg.title());
   check('A no overflow warning', await pg.isHidden('#status'));
+  check('A notice uses TH Sarabun New (regular + bold loaded)', await pg.evaluate(() => {
+    const loaded = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'TH Sarabun New' && f.status === 'loaded');
+    return loaded.length === 2 && getComputedStyle(document.querySelector('.sheet')).fontFamily.startsWith('"TH Sarabun New"');
+  }));
   check('A empty academic rank shows "-"', (await pg.textContent('.sheet:nth-child(3)')).includes('วิทยฐานะ - สังกัด'));
   const remark = await pg.$eval('.sheet .remark', (box) => {
     const label = box.querySelector('.remark-label').getBoundingClientRect();

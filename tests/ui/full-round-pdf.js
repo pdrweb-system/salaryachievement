@@ -55,6 +55,9 @@ function notices(roundId, offset) {
     await pg.pdf({ path: file, preferCSSPageSize: true, printBackground: true });
     const info = execFileSync('pdfinfo', [file]).toString();
     report(`รอบ ${no}: PDF 12 หน้า A4`, /Pages:\s+12\b/.test(info) && /pts \(A4\)/.test(info), (info.match(/Pages:\s+\d+/) || [''])[0]);
+    const fonts = execFileSync('pdffonts', [file]).toString();
+    report(`รอบ ${no}: PDF ฝังฟอนต์ TH Sarabun New (ปกติ + หนา)`, /THSarabunNew\s/.test(fonts) && /THSarabunNew-Bold/.test(fonts),
+      [...new Set(fonts.split('\n').slice(2).map((l) => l.split(/\s+/)[0].replace(/^[A-Z]{6}\+/, '')).filter(Boolean))].join(', '));
     report(`รอบ ${no}: ไม่มี JS error`, pg.errs.length === 0, JSON.stringify(pg.errs));
     await pg.close();
   }
