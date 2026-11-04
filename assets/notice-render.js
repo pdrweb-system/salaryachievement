@@ -34,7 +34,7 @@ export function renderNotice({ issuer, round, notice, signatureUrl = null, draft
   sheet.append(el('p', {},
     'ชื่อ ', dot(notice.snap_full_name), ' ตำแหน่ง ', dot(notice.snap_position),
     ' โรงเรียน ', dot(issuer.school_name), el('br'),
-    'วิทยฐานะ ', dot(notice.snap_academic_rank), ' สังกัด ', dot(issuer.affiliation), el('br'),
+    'วิทยฐานะ ', dot(notice.snap_academic_rank?.trim() || '-'), ' สังกัด ', dot(issuer.affiliation), el('br'),   // ไม่มีวิทยฐานะ แสดง "-"
     'เงินเดือนก่อนเลื่อน ', dot(notice.before_salary != null ? money(notice.before_salary) : ''), ' บาท'));
 
   sheet.append(el('p', {}, box(p), 'ได้รับการเลื่อนเงินเดือน'));
@@ -61,10 +61,13 @@ export function renderNotice({ issuer, round, notice, signatureUrl = null, draft
     orBlank(issuer.director_title), el('br'),
     `วันที่ ${orBlank(formatThaiDate(round.notice_date))}`));
 
-  sheet.append(el('p', { class: 'remark' },
-    'หมายเหตุ : เลื่อนเงินเดือนข้าราชการครูและบุคลากรทางการศึกษา', el('br'),
-    el('span', { class: 'remark-indent' },
-      `ตามคำสั่ง ${orBlank(issuer.order_issuer)} ที่ ${orBlank(round.order_no)} สั่ง ณ วันที่ ${orBlank(formatThaiDate(round.order_date))}`)));
+  // ข้อความหมายเหตุทุกบรรทัดเริ่มตรงกันหลัง "หมายเหตุ :" (บรรทัดที่ยาวจนตัดคำก็ยังตรงแนวเดิม)
+  sheet.append(el('div', { class: 'remark' },
+    el('span', { class: 'remark-label' }, 'หมายเหตุ :'),
+    el('div', { class: 'remark-body' },
+      el('div', {}, 'เลื่อนเงินเดือนข้าราชการครูและบุคลากรทางการศึกษา'),
+      el('div', {}, `ตามคำสั่ง ${orBlank(issuer.order_issuer)} ที่ ${orBlank(round.order_no)}`),
+      el('div', {}, `สั่ง ณ วันที่ ${orBlank(formatThaiDate(round.order_date))}`))));
 
   sheet.append(el('div', { class: 'secret foot' }, 'ลับ'));
   return sheet;

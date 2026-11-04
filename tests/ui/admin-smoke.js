@@ -94,6 +94,19 @@ const writes = [];
   await pg.click('#teacherForm button.primary');
   check('code format validated', (await pg.textContent('#teacherMsg')).includes('รหัสประจำตัว'));
 
+  // แก้ข้อมูลครู → ปรับชื่อ/ตำแหน่ง/วิทยฐานะในใบของรอบที่เป็นร่างด้วย (RLS จำกัดเฉพาะรอบร่างที่ฐานข้อมูล)
+  writes.length = 0;
+  await pg.click('#teacherRows tr:nth-child(1) button:nth-child(1)');
+  await pg.fill('#t_rank', '-');
+  await pg.click('#teacherForm button.primary');
+  await pg.waitForFunction(() => document.getElementById('teacherMsg').textContent.startsWith('บันทึกแล้ว'));
+  const teacherPatch = writes.find((w) => w.table === 'teachers' && w.m === 'PATCH');
+  const sync = writes.find((w) => w.table === 'salary_notices' && w.m === 'PATCH');
+  check('teacher edit saved', teacherPatch && teacherPatch.body.academic_rank === '-');
+  check('teacher edit syncs snapshot of draft notices', sync && sync.q.includes('teacher_id=eq.t1')
+    && sync.body.snap_full_name === 'นายสมชาย ใจดี' && sync.body.snap_position === 'ครู' && sync.body.snap_academic_rank === '-',
+    JSON.stringify(sync?.body));
+
   await pg.click('[data-tab=settings]');
   await pg.waitForFunction(() => document.getElementById('s_school').value === 'โรงเรียนทดสอบ');
   check('settings loaded', true);

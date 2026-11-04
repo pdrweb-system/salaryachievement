@@ -466,11 +466,27 @@ tForm.addEventListener('submit', async (e) => {
   }
   if (!row.prefix || !row.first_name || !row.last_name) return flash(tMsg, 'กรุณากรอกคำนำหน้า ชื่อ และนามสกุลให้ครบ');
 
-  const { error } = editingTeacherId
-    ? await sb.from('teachers').update(row).eq('id', editingTeacherId)
+  const id = editingTeacherId;
+  const { error } = id
+    ? await sb.from('teachers').update(row).eq('id', id)
     : await sb.from('teachers').insert(row);
   if (error) return flash(tMsg, errText(error, 'รหัสประจำตัวนี้มีอยู่แล้ว'));
-  flash(tMsg, 'บันทึกแล้ว', 'ok');
+
+  // ใบแจ้งเก็บชื่อ/ตำแหน่ง/วิทยฐานะไว้ตอนสร้างใบ: ปรับตามข้อมูลใหม่ (RLS ให้แก้ได้เฉพาะใบในรอบที่เป็นร่าง
+  // รอบที่ส่ง ผอ. แล้วหรือเผยแพร่แล้วจึงคงค่าเดิม)
+  let synced = 0;
+  if (id) {
+    const { data, error: syncErr } = await sb.from('salary_notices').update({
+      snap_full_name: fullName(row),
+      snap_position: row.position,
+      snap_academic_rank: row.academic_rank,
+    }).eq('teacher_id', id).select('id');
+    if (syncErr) {
+      return flash(tMsg, `บันทึกข้อมูลครูแล้ว แต่ปรับข้อมูลในใบแจ้งของรอบที่เป็นร่างไม่สำเร็จ: ${errText(syncErr)}`);
+    }
+    synced = data?.length ?? 0;
+  }
+  flash(tMsg, synced ? `บันทึกแล้ว (ปรับชื่อ/ตำแหน่ง/วิทยฐานะในใบแจ้งของรอบที่เป็นร่าง ${synced} ใบ)` : 'บันทึกแล้ว', 'ok');
   resetTeacherForm();
   loadTeachers();
 });

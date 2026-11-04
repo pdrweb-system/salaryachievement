@@ -6,11 +6,13 @@ import { suggestIncrement, suggestNewSalary } from './calc.js';
 // notice.html?round=<uuid>&teacher=<uuid>  แอดมิน, ผอ.: เฉพาะครูคนนั้น
 // notice.html?round=<uuid>&all=1           ทั้งรอบ (ครูจะเห็นแค่ของตัวเองตาม RLS)
 // ...&print=1                             เปิดหน้าต่างพิมพ์ให้เองเมื่อโหลดเสร็จ (ปุ่ม "บันทึกเป็น PDF" ของครู)
+// ...&wet=1                              ฉบับสำหรับ ผอ. เซ็นสด: ไม่ใส่ภาพลายเซ็น (แอดมิน/ผอ. รอบที่เผยแพร่แล้วเท่านั้น)
 // notice.html?demo=1&round=1|2&promoted=0  ตัวอย่างข้อมูลสมมติ ไม่ต่อฐานข้อมูล (ตรวจเลย์เอาต์)
 const q = new URLSearchParams(location.search);
 const out = document.getElementById('out');
 const printBtn = document.getElementById('printBtn');
 const backLink = document.getElementById('backLink');
+const wetLink = document.getElementById('wetLink');
 const statusBox = document.getElementById('status');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -104,6 +106,9 @@ async function fromDatabase() {
 
   // รอบที่เผยแพร่แล้วใช้ snapshot ตอนอนุมัติ; รอบอื่นเป็นตัวอย่างจากการตั้งค่าปัจจุบัน
   const published = round.status === 'published';
+  const staff = profile.role === 'admin' || profile.role === 'director';
+  // ฉบับเซ็นสด: เว้นที่เหนือ "ลงชื่อ" ให้ ผอ. ลงนามด้วยปากกา ใช้ได้เมื่ออนุมัติแล้ว (ฉบับร่างมีลายน้ำ ไม่ควรนำไปลงนาม)
+  const wet = staff && published && q.get('wet') === '1';
   let issuer;
   let signatureUrl = null;
   if (published) {
@@ -111,12 +116,14 @@ async function fromDatabase() {
       school_name: round.snap_school_name, affiliation: round.snap_affiliation, order_issuer: round.snap_order_issuer,
       director_name: round.snap_director_name, director_title: round.snap_director_title,
     };
-    const { data: signed, error: sigErr } = await sb.storage.from('signatures').createSignedUrl(round.snap_signature_path, 300);
-    if (sigErr) {
-      setStatus('โหลดภาพลายเซ็นไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่', 'error');
-      return;
+    if (!wet) {
+      const { data: signed, error: sigErr } = await sb.storage.from('signatures').createSignedUrl(round.snap_signature_path, 300);
+      if (sigErr) {
+        setStatus('โหลดภาพลายเซ็นไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่', 'error');
+        return;
+      }
+      signatureUrl = signed.signedUrl;
     }
-    signatureUrl = signed.signedUrl;
   } else {
     const { data: s } = await sb.from('school_settings').select('*').maybeSingle();
     issuer = s
@@ -127,8 +134,26 @@ async function fromDatabase() {
 
   const sheets = notices.map((notice) => renderNotice({ issuer, round, notice, signatureUrl, draft: !published }));
   const who = notices.length === 1 ? notices[0].snap_full_name : 'ทั้งรอบ';
-  show(sheets, `หนังสือแจ้งผลการเลื่อนเงินเดือน ${round.start_year} รอบ ${round.round_no} ${who}`);
+  show(sheets, `หนังสือแจ้งผลการเลื่อนเงินเดือน ${round.start_year} รอบ ${round.round_no} ${who}${wet ? ' (สำหรับเซ็นสด)' : ''}`);
   if (!published) setStatus('ฉบับร่าง (ยังไม่อนุมัติ) — ใช้ตรวจความถูกต้องเท่านั้น ลายเซ็นจะใส่เมื่อ ผอ. อนุมัติ');
+  else if (wet) setStatus('ฉบับสำหรับ ผอ. ลงนามด้วยปากกา — ไม่มีภาพลายเซ็น');
+
+  // สลับระหว่างฉบับมีภาพลายเซ็นกับฉบับเซ็นสด (หน้าแยกกัน ไม่ซ่อนรูปชั่วคราวตอนพิมพ์ เพราะบางเบราว์เซอร์พิมพ์ช้ากว่าที่โค้ดคืนรูป)
+  if (staff && published) {
+    const params = new URLSearchParams(location.search);
+    params.delete('print');
+    if (wet) {
+      params.delete('wet');
+      printBtn.textContent = 'บันทึกเป็น PDF สำหรับ ผอ. เซ็นสด';
+      wetLink.textContent = 'แสดงแบบมีภาพลายเซ็น';
+    } else {
+      params.set('wet', '1');
+      params.set('print', '1');
+      wetLink.textContent = 'บันทึกเป็น PDF สำหรับ ผอ. เซ็นสด';
+    }
+    wetLink.href = `notice.html?${params}`;
+    wetLink.hidden = false;
+  }
 
   // บันทึกการดาวน์โหลดก่อนพิมพ์; Ctrl+P ก็บันทึกด้วย (กันบันทึกซ้ำภายใน 5 วินาที)
   let loggedAt = 0;
@@ -147,7 +172,7 @@ async function fromDatabase() {
     window.print();
   });
 
-  if (await finish(sheets, { requireImages: published }) && q.get('print') === '1') printBtn.click();
+  if (await finish(sheets, { requireImages: published && !wet }) && q.get('print') === '1') printBtn.click();
 }
 
 if (q.get('demo') === '1') demo();

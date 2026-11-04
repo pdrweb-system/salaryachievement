@@ -6,7 +6,9 @@ const OUT = process.argv[2];
 const SIG = fs.readFileSync(require('path').join(__dirname, '../../assets/sig_sample.png'));
 const RID_PUB = '11111111-1111-4111-8111-111111111111';
 const RID_DRAFT = '22222222-2222-4222-8222-222222222222';
-const PUB = { id: RID_PUB, start_year: 2568, round_no: 1, status: 'published', order_no: '200/2569', order_date: '2026-04-29', notice_date: '2026-05-28',
+// เลขที่คำสั่งยาว (สมมติ) เพื่อทดสอบว่าบรรทัดหมายเหตุที่ตัดคำยังตรงแนวเดิม
+const PUB = { id: RID_PUB, start_year: 2568, round_no: 1, status: 'published', order_date: '2026-04-29', notice_date: '2026-05-28',
+  order_no: 'ศธ 09999/ว9999 ครั้งที่ 99/2569 ลงวันที่ 30 กันยายน 2569 เรื่อง การเลื่อนขั้นเงินเดือนข้าราชการครูและบุคลากรทางการศึกษา',
   snap_signature_path: 'signature-1.png', snap_school_name: 'โรงเรียนบ้านหนองน้ำใส', snap_affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาทดสอบ เขต 1',
   snap_order_issuer: 'สพป.ทดสอบ เขต 1', snap_director_name: 'นายผู้อำนวยการ ทดสอบ', snap_director_title: 'ผู้อำนวยการโรงเรียนบ้านหนองน้ำใส' };
 const DRAFT = { ...PUB, id: RID_DRAFT, status: 'draft', round_no: 2, start_year: 2569, snap_signature_path: null, snap_school_name: null };
@@ -66,11 +68,48 @@ async function page(b, width = 1000) {
   check('A not-promoted shows reason and dashes', s3.includes('ถูกลงโทษทางวินัย') && (await pg.textContent('.sheet:nth-child(3) table')).includes('–'));
   check('A title for PDF filename', (await pg.title()).includes('2568 รอบ 1 ทั้งรอบ'), await pg.title());
   check('A no overflow warning', await pg.isHidden('#status'));
+  check('A empty academic rank shows "-"', (await pg.textContent('.sheet:nth-child(3)')).includes('วิทยฐานะ - สังกัด'));
+  const remark = await pg.$eval('.sheet .remark', (box) => {
+    const label = box.querySelector('.remark-label').getBoundingClientRect();
+    const lines = [...box.querySelectorAll('.remark-body > div')].map((d) => {
+      const range = document.createRange();
+      range.selectNodeContents(d);
+      return { text: d.textContent, left: d.getBoundingClientRect().left, wraps: [...range.getClientRects()].map((r) => r.left) };
+    });
+    return { labelRight: label.right, lines };
+  });
+  const lefts = remark.lines.map((l) => l.left);
+  check('A remark: 3 lines aligned after "หมายเหตุ :"',
+    remark.lines.length === 3 && lefts.every((x) => Math.abs(x - lefts[0]) < 0.5) && lefts[0] > remark.labelRight, JSON.stringify(lefts));
+  check('A remark: line 1/2/3 text', remark.lines[0].text.startsWith('เลื่อนเงินเดือน') && remark.lines[1].text.startsWith('ตามคำสั่ง')
+    && !remark.lines[1].text.includes('สั่ง ณ วันที่') && remark.lines[2].text === 'สั่ง ณ วันที่ 29 เมษายน 2569');
+  const wraps = remark.lines[1].wraps;
+  check('A remark: wrapped order line stays aligned', wraps.length >= 2 && wraps.every((x) => Math.abs(x - lefts[0]) < 0.5), JSON.stringify(wraps));
+  const wetHref = await pg.getAttribute('#wetLink', 'href');
+  check('A staff sees wet-sign button', !(await pg.isHidden('#wetLink')) && (await pg.textContent('#wetLink')).includes('เซ็นสด')
+    && wetHref.includes('wet=1') && wetHref.includes('print=1'), wetHref);
   await pg.click('#printBtn');
   await pg.waitForFunction(() => window.__printed === 1);
   check('A log_download before print', state.rpc.length === 1 && state.rpc[0].fn === 'log_download' && state.rpc[0].body.p_round === RID_PUB && state.rpc[0].printedBefore === 0);
   await pg.emulateMedia({ media: 'print' });
   await pg.pdf({ path: `${OUT}/notice-all.pdf`, preferCSSPageSize: true, printBackground: true });
+  await pg.emulateMedia({ media: 'screen' });
+
+  // A2: ฉบับสำหรับ ผอ. เซ็นสด (ไม่มีภาพลายเซ็น และเปิดหน้าต่างพิมพ์ให้เอง)
+  const rpcBefore = state.rpc.length;
+  await pg.goto(`http://localhost:8765/${wetHref}`);
+  await pg.waitForFunction(() => window.__printed === 1, null, { timeout: 15000 });
+  check('A2 wet-sign prints automatically', true);
+  check('A2 wet-sign has no signature image', (await pg.$$('.sig-img img')).length === 0 && (await pg.$$('.sheet')).length === 4);
+  const sig = await pg.textContent('.sheet .sig');
+  check('A2 wet-sign keeps "ลงชื่อ" line and director name', sig.includes('ลงชื่อ') && sig.includes('(นายผู้อำนวยการ ทดสอบ)'));
+  check('A2 wet-sign title and note', (await pg.title()).includes('สำหรับเซ็นสด') && (await pg.textContent('#status')).includes('ลงนามด้วยปากกา'));
+  check('A2 wet-sign logs download before print',
+    state.rpc.length === rpcBefore + 1 && state.rpc.at(-1).fn === 'log_download' && state.rpc.at(-1).printedBefore === 0);
+  check('A2 link back to signed version',
+    (await pg.textContent('#wetLink')) === 'แสดงแบบมีภาพลายเซ็น' && !(await pg.getAttribute('#wetLink', 'href')).includes('wet='));
+  await pg.emulateMedia({ media: 'print' });
+  await pg.pdf({ path: `${OUT}/notice-wet.pdf`, preferCSSPageSize: true, printBackground: true });
   check('A page errors', pg.errs.length === 0, JSON.stringify(pg.errs));
   await pg.close();
 
@@ -83,6 +122,7 @@ async function page(b, width = 1000) {
   check('B no signature image on draft', (await pg.$$('.sig-img img')).length === 0);
   check('B uses current settings', (await pg.textContent('.sheet')).includes('โรงเรียนตั้งค่าปัจจุบัน') && (await pg.textContent('.sheet')).includes('(นางผอ ปัจจุบัน)'));
   check('B draft status shown', (await pg.textContent('#status')).includes('ฉบับร่าง'));
+  check('B no wet-sign button on draft', await pg.isHidden('#wetLink'));
   await pg.emulateMedia({ media: 'print' });
   await pg.pdf({ path: `${OUT}/notice-draft.pdf`, preferCSSPageSize: true, printBackground: true });
   await pg.close();
@@ -96,6 +136,10 @@ async function page(b, width = 1000) {
   check('C single sheet', (await pg.$$('.sheet')).length === 1);
   check('C mobile no horizontal scroll', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), await pg.evaluate(() => `${document.documentElement.scrollWidth}/${innerWidth}`));
   await pg.screenshot({ path: `${OUT}/notice-mobile.png` });
+  check('C teacher has no wet-sign button', await pg.isHidden('#wetLink'));
+  await pg.goto(`${base}?round=${RID_PUB}&wet=1`);
+  await pg.waitForFunction(() => !document.getElementById('printBtn').disabled, null, { timeout: 15000 });
+  check('C teacher ignores wet=1 (signature still shown)', (await pg.$$('.sig-img img')).length === 1 && await pg.isHidden('#wetLink'));
   await pg.close();
 
   // D: ไม่พบเอกสาร
