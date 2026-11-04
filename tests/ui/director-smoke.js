@@ -49,9 +49,12 @@ const tables = {
   await pg.click('#roundDetail button.primary');
   await pg.waitForFunction(() => document.getElementById('roundMsg').textContent.includes('อนุมัติและเผยแพร่แล้ว'));
   report('approve calls rpc', pg.calls.some((c) => c.rpc === 'approve_round' && c.body.p_round === 'r-pend'));
-
+  // รายละเอียดรอบจะถูกวาดใหม่หลังกดเปิด: ทำเครื่องหมายของเดิมไว้ แล้วรอของใหม่ก่อนพิมพ์เหตุผล
+  await pg.waitForLoadState('networkidle');
+  await pg.evaluate(() => document.querySelector('#roundDetail > div')?.setAttribute('data-stale', '1'));
   await pg.click('#pendingList button');
-  await pg.waitForSelector('#roundDetail textarea');
+  await pg.waitForSelector('#roundDetail > div:not([data-stale]) textarea');
+  await pg.waitForLoadState('networkidle');
   await pg.fill('#roundDetail textarea', 'ตัวเลขของนายสมชายไม่ถูกต้อง');
   await pg.click('#roundDetail button.danger');
   await pg.waitForFunction(() => document.getElementById('roundMsg').textContent.includes('ส่งกลับเป็นร่างแล้ว'));

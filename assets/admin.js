@@ -5,6 +5,7 @@ import { formatThaiDate, roundPeriod } from './thai-date.js';
 import { suggestIncrement, suggestNewSalary } from './calc.js';
 import { $, STATUS_TEXT, fullName, money, flash, errText, busy, setupTabs, revealPage } from './ui.js';
 import { loadAudit } from './audit.js';
+import { readWorkbook, parseSalarySheet, matchTeachers } from './salary-import.js';
 
 await guard(['admin']);
 revealPage();
@@ -113,6 +114,7 @@ async function openRound(id, scroll = false) {
     roundMetaForm(round, editable),
     el('h2', { style: 'margin-top:16px' }, `ใบแจ้ง (${grid.length} คน)`),
     el('p', { class: 'muted' }, 'ระบบเสนอ "เงินเดือนที่ได้เลื่อน" (ปัดขึ้นหลัก 10 บาท) และ "เงินเดือนที่ได้รับ" ให้ แก้ทับได้ทุกช่อง'),
+    editable ? excelImporter(round) : null,
     el('div', { class: 'table-wrap' }, el('table', { class: 'list grid' },
       el('thead', {}, el('tr', {}, ...['ครู', 'ผล', 'เงินเดือนก่อนเลื่อน', 'ฐานในการคำนวณ', 'ร้อยละ',
         'เงินเดือนที่ได้เลื่อน', 'ค่าตอบแทนพิเศษ', 'เงินเดือนที่ได้รับ', 'เหตุผล (ถ้าไม่ได้เลื่อน)', ''].map((h) => el('th', {}, h)))),
@@ -233,6 +235,7 @@ function gridRow(r, editable) {
   }
   for (const k of ['promoted', 'before', 'base', 'percent', 'inc', 'newSal']) f[k].addEventListener('input', () => recalc(true));
   recalc(false);
+  r.recalc = recalc;
 
   const t = r.teacher;
   let del = null;
@@ -246,7 +249,7 @@ function gridRow(r, editable) {
     }));
   }
 
-  return el('tr', { class: t.active ? '' : 'inactive' },
+  r.tr = el('tr', { class: t.active ? '' : 'inactive' },
     el('td', {}, fullName(t), el('div', { class: 'muted' }, t.employee_code, t.active ? '' : ' · ปิดใช้งาน')),
     el('td', {}, promoted),
     el('td', {}, f.before),
@@ -257,6 +260,92 @@ function gridRow(r, editable) {
     el('td', {}, f.newSal, warnNew),
     el('td', {}, f.reason),
     el('td', { class: 'actions' }, del));
+  return r.tr;
+}
+
+// ---------- นำเข้าตัวเลขจาก Excel (เติมช่องในตาราง ยังไม่บันทึกจนกว่าจะกด "บันทึก") ----------
+function excelImporter(round) {
+  const input = el('input', {
+    type: 'file', hidden: true,
+    accept: '.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const button = el('button', { type: 'button' }, 'นำเข้าจาก Excel');
+  const result = el('div', { class: 'msg', role: 'status', hidden: true });
+  button.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    input.value = '';   // เลือกไฟล์เดิมซ้ำได้
+    if (file) busy(button, () => importExcel(file, round, result));
+  });
+  return el('div', { class: 'importer' },
+    el('div', { class: 'button-row' }, button, input),
+    el('p', { class: 'muted' }, 'ดึงตัวเลขจากชีท "คำนวณรวม" ของไฟล์บัญชีประกอบการพิจารณาเลื่อนเงินเดือน (.xls/.xlsx) '
+      + 'มาใส่ในตาราง โดยจับคู่ตามชื่อ-นามสกุล ไฟล์อ่านในเครื่องนี้เท่านั้น ไม่ถูกส่งขึ้นระบบ'),
+    result);
+}
+
+const rowHasData = (r) => Boolean(r.notice) || r.f.reason.value.trim() !== ''
+  || [r.f.before, r.f.base, r.f.percent, r.f.inc, r.f.newSal].some((i) => i.value !== '');
+
+function applyImportedRow(r, row) {
+  const f = r.f;
+  const put = (input, v) => { input.value = v == null ? '' : String(v); };
+  f.promoted.value = row.promoted ? '1' : '0';
+  put(f.before, row.before);
+  put(f.base, row.base);
+  put(f.percent, row.percent);
+  put(f.inc, row.increment);
+  put(f.special, row.special ?? 0);
+  put(f.newSal, row.newSalary);
+  f.reason.value = row.promoted ? '' : row.reason;
+  r.recalc(false);
+  r.tr.classList.add('imported');
+}
+
+async function importExcel(file, round, box) {
+  flash(box, 'กำลังอ่านไฟล์…', 'ok');
+  let parsed;
+  try {
+    parsed = parseSalarySheet(await readWorkbook(file));
+  } catch (err) {
+    return flash(box, `นำเข้าไม่สำเร็จ: ${err.message}`);
+  }
+  const { matches, unmatched, duplicates } = matchTeachers(parsed.rows, grid.map((r) => r.teacher));
+  const listRows = (rows) => rows.map((x) => `${x.name} (แถว ${x.excelRow})`).join(', ');
+  if (!matches.length) {
+    return flash(box, `ไม่พบครูในไฟล์ที่ตรงกับรายชื่อในระบบ (ในไฟล์มี ${parsed.rows.length} รายการ: ${listRows(parsed.rows)})\n`
+      + 'ตรวจว่าเพิ่มครูในแท็บ "ครู / บัญชี" แล้ว และชื่อ-นามสกุลสะกดตรงกับในไฟล์');
+  }
+  const byTeacher = new Map(grid.map((r) => [r.teacher.id, r]));
+  if (matches.some(({ teacher }) => rowHasData(byTeacher.get(teacher.id)))
+    && !confirm('ตารางมีตัวเลขอยู่แล้ว ต้องการแทนที่ด้วยค่าจากไฟล์หรือไม่?\n(ยังไม่บันทึกจนกว่าจะกด "บันทึก")')) {
+    return flash(box, '');
+  }
+  for (const r of grid) r.tr.classList.remove('imported');
+  for (const { row, teacher } of matches) applyImportedRow(byTeacher.get(teacher.id), row);
+
+  const warnings = [];
+  const fr = parsed.fileRound;
+  if (fr && (fr.round_no !== round.round_no || fr.start_year !== round.start_year)) {
+    warnings.push(`ไฟล์นี้เป็นการเลื่อน${fr.label} (ตรงกับปีที่เริ่ม ${fr.start_year} รอบที่ ${fr.round_no}) `
+      + `แต่รอบที่เปิดอยู่คือปีที่เริ่ม ${round.start_year} รอบที่ ${round.round_no} — ตรวจว่าเลือกไฟล์ถูกรอบ`);
+  }
+  if (unmatched.length) warnings.push(`ไม่พบในระบบ ${unmatched.length} รายการ (เพิ่มครูในแท็บ "ครู / บัญชี" แล้วนำเข้าใหม่): ${listRows(unmatched)}`);
+  if (duplicates.length) warnings.push(`ชื่อซ้ำในไฟล์ ใช้แถวแรก ไม่ใช้: ${listRows(duplicates)}`);
+  const got = new Set(matches.map((m) => m.teacher.id));
+  const missing = grid.filter((r) => r.teacher.active && !got.has(r.teacher.id));
+  if (missing.length) warnings.push(`ครูที่ไม่มีในไฟล์ (ยังไม่ถูกเติม): ${missing.map((r) => fullName(r.teacher)).join(', ')}`);
+  const noReason = matches.filter(({ row }) => !row.promoted && !row.reason);
+  if (noReason.length) warnings.push(`ไม่ได้เลื่อนแต่ไฟล์ไม่มีเหตุผล กรุณากรอกเหตุผล: ${noReason.map(({ teacher }) => fullName(teacher)).join(', ')}`);
+  if (parsed.blockDiffers) {
+    warnings.push(`${parsed.blockDiffers} คนมีตัวเลขต่างกันระหว่างชุดแรกกับชุดถัดไปในไฟล์ ระบบใช้ชุด "${parsed.blockTitles.join('", "')}"`);
+  }
+
+  flash(box, [
+    `นำเข้าจากชีท "${parsed.sheetName}" แล้ว ${matches.length} คน (ใช้ผลชุด "${parsed.blockTitles.join('", "')}")`,
+    ...warnings.map((w) => `⚠ ${w}`),
+    'ตรวจตัวเลขในแถวที่นำเข้า (พื้นสีฟ้าอ่อน) แล้วกด "บันทึก"',
+  ].join('\n'), warnings.length ? 'warn' : 'ok');
 }
 
 // แปลงแถวในตารางเป็นข้อมูลบันทึก: { skip } | { error } | { row }

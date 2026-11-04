@@ -28,6 +28,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .msg { margin-top: 12px; padding: 10px 12px; border-radius: 8px; white-space: pre-line; overflow-wrap: anywhere; }
 .msg.error { background: var(--danger-bg); color: var(--danger); }
 .msg.ok { background: var(--ok-bg); color: var(--ok); }
+.msg.warn { background: #fff4e5; color: #7a4a00; }
 .muted { color: var(--muted); font-size: 15px; }
 [hidden] { display: none !important; }
 
@@ -64,3 +65,5 @@ ul.facts { margin: 0 0 12px; padding-left: 20px; }
 .issuer { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .issuer ul { margin: 4px 0 12px; padding-left: 20px; }
 textarea { resize: vertical; }
+table.grid tr.imported td { background: #eef5ff; }
+.importer .button-row { margin-top: 4px; }
